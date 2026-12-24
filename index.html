@@ -210,6 +210,7 @@ input.numin[type=number]{width:60px; min-height:36px; padding:4px 6px; text-alig
   <header class="top">
     <div>
       <h1>Halısaha Defteri</h1>
+      <p id="hafta" style="font-size:17px; font-weight:700; color:var(--ink)"></p>
       <p id="sub"></p>
     </div>
     <svg class="pitch-mark" viewBox="0 0 64 44" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
@@ -254,9 +255,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&am
 function clamp(x,a,b){return Math.min(b,Math.max(a,x));}
 function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function fmtDate(s){var p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]).toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'});}
-var ORD=['Birinci','İkinci','Üçüncü','Dördüncü','Beşinci','Altıncı','Yedinci','Sekizinci','Dokuzuncu','Onuncu',
-  'On birinci','On ikinci','On üçüncü','On dördüncü','On beşinci','On altıncı','On yedinci','On sekizinci','On dokuzuncu','Yirminci'];
-function weekName(n){return n<=ORD.length?ORD[n-1]+' hafta':n+'. hafta';}
+function weekName(n){return n+'. Hafta';}
 function isoOf(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function addDays(s,n){var p=s.split('-').map(Number);return isoOf(new Date(p[0],p[1]-1,p[2]+n));}
 function isTuesday(s){var p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]).getDay()===2;}
@@ -268,13 +267,19 @@ function fmtDay(s,y){
 }
 function weekDate(n){return addDays(S.week1,7*(n-1));}
 function weekLabel(n){return weekName(n)+' · '+fmtDay(weekDate(n));}
-function defaultWeek(){var n=1;while(S.matches.some(function(m){return m.week===n;}))n++;return n;}
+/* Bugünün haftası: bugün veya sonraki ilk Salı hangi haftaysa o açılır */
+function defaultWeek(){
+  function utc(x){var p=x.split('-').map(Number);return Date.UTC(p[0],p[1]-1,p[2]);}
+  var gun=Math.round((utc(today())-utc(S.week1))/86400000);
+  return Math.max(1,Math.ceil(gun/7)+1);
+}
 function mkey(m){return m.week?weekDate(m.week):m.date;}
 function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 
 /* ---------- veri ---------- */
+var ILK_HAFTA='2026-10-20'; /* 1. Hafta */
 function seed(){
-  return {players:[],matches:[],week1:nextTuesday(today()),lineups:{}};
+  return {players:[],matches:[],week1:ILK_HAFTA,week1Fix:true,lineups:{}};
 }
 
 function persist(){
@@ -293,9 +298,11 @@ fetch(BIN_URL)
     if(d && Array.isArray(d.players) && Array.isArray(d.matches)){
       S.players = d.players;
       S.matches = d.matches;
-      S.week1 = d.week1 || nextTuesday(today());
+      /* 1. Hafta bir kez 20 Ekim'e ayarlanır; sonradan takvimden değiştirilirse o tarih korunur */
+      S.week1 = (d.week1Fix && d.week1) || ILK_HAFTA;
       S.lineups = d.lineups || {};
-      if(assignNumbers())persist();
+      var degisti = assignNumbers() || !d.week1Fix;
+      if(degisti && (S.players.length || S.matches.length))persist();
       ui.week = defaultWeek();
       if(!ui.draft.sel.length && !ui.draft.slots) autoLoad();
       render();
@@ -706,6 +713,7 @@ function render(){
   else html=viewMac(st);
   $('#app').innerHTML=html+pwDialog();
   document.querySelectorAll('.nav button').forEach(function(b){b.setAttribute('aria-current',b.getAttribute('data-tab')===ui.tab?'page':'false');});
+  $('#hafta').textContent=weekName(ui.week)+' · '+fmtDay(weekDate(ui.week),true);
   $('#sub').textContent=S.players.length+' oyuncu · '+S.matches.length+' maç';
   if(ui.pw){var pi=$('#pwin');if(pi)pi.focus();}
   fitPitch();
@@ -932,6 +940,15 @@ document.addEventListener('submit',function(e){
   S.players.push({id:'p'+Date.now()+Math.floor(Math.random()*1000),name:name,pos:pos,power:power,num:num});
   persist();ui.msg=name+' kadroya eklendi.';render();
   var inp=$('#pname');if(inp)inp.focus();
+});
+
+/* Sayfa açık kalıp gün değişirse bugünün haftasına geç */
+var sonGun=today();
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden||today()===sonGun)return;
+  sonGun=today();
+  var w=defaultWeek();
+  if(w!==ui.week){ui.week=w;ui.wmsg='';resetDraft();autoLoad();render();}
 });
 
 render();
